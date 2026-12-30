@@ -4,6 +4,7 @@ import { uniqueViolation } from "~/server/bots/_utils/unique-violation";
 import { channelLinkDetails } from "~/server/channels/channel-link-details.schema";
 import { ChannelTakenError } from "~/server/channels/errors";
 import { log } from "~/server/clients/log";
+import { claimCosSlackLink } from "~/server/cos/channels";
 
 const expired =
   "That code has expired. Open Settings and choose Get a new code.";
@@ -77,6 +78,17 @@ export const claimSlackLinkCode = async (
   if (own.length === 0) {
     return { outcome: codes.length === 0 ? "no code" : "another owner's code" };
   }
+  // Read before spending: spending a code also drops which Company OS member it was for.
+  const cosWorkspace = await db.cosWorkspace.findUnique({
+    where: { ownerId: input.ownerId },
+    select: { id: true },
+  });
+  const cosCodes =
+    cosWorkspace === null
+      ? []
+      : await db.cosLinkCode.findMany({
+          where: { code: { in: own.map((code) => code.code) } },
+        });
   const spent = await db.linkCode.deleteMany({
     where: {
       code: { in: own.map((code) => code.code) },
@@ -102,7 +114,12 @@ export const claimSlackLinkCode = async (
           ? expired
           : existing !== null && existing.ownerId !== input.ownerId
             ? linkedElsewhere
-            : await nameLink(db, input).catch((error: unknown) => {
+            : cosWorkspace !== null
+              ? await claimCosSlackLink(db, {
+                  ...input,
+                  member: cosCodes.find((code) => code.code === claimed.code) ?? null,
+                })
+              : await nameLink(db, input).catch((error: unknown) => {
                 // The same Slack account linked to someone between the check above and the update.
                 if (error instanceof Error && uniqueViolation(error) !== null)
                   return linkedElsewhere;

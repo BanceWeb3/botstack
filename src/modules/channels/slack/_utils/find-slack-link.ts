@@ -5,7 +5,7 @@ import { channelLinkDetails } from "~/server/channels/channel-link-details.schem
 /** The owner's Slack link for one Composio connection, with its details; null when there is none. */
 export const findSlackLink = async (
   db: PrismaClient,
-  input: { ownerId: string; connectedAccountId: string },
+  input: { ownerId: string; connectedAccountId: string; waitingOnly?: boolean },
 ) => {
   // Fetched per owner and matched here: a JSON path filter isn't portable across Postgres and PGlite.
   const links = await db.channelLink.findMany({
@@ -16,7 +16,8 @@ export const findSlackLink = async (
     if (
       parsed.success &&
       parsed.data.channel === "slack" &&
-      parsed.data.connectedAccountId === input.connectedAccountId
+      parsed.data.connectedAccountId === input.connectedAccountId &&
+      (input.waitingOnly !== true || parsed.data.slackUserId === null)
     ) {
       return { externalId: link.externalId, details: parsed.data };
     }

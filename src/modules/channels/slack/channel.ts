@@ -69,11 +69,34 @@ export const slackChannel: ChannelModule = {
     const message = parsed.data.payload;
     const ownerId = parsed.data.userId;
     const connectedAccountId = parsed.data.metadata.connectedAccount.id;
-    const link = await findSlackLink(db, { ownerId, connectedAccountId });
+    const cos = await db.cosWorkspace.findUnique({
+      where: { ownerId },
+      select: { id: true },
+    });
+    const link = await findSlackLink(db, {
+      ownerId,
+      connectedAccountId,
+      // A Company OS workspace's own link (the one holding the trigger) always waits; members get links of their own.
+      waitingOnly: cos !== null,
+    });
     if (link === null || !message.user) return null;
-    const waiting = link.details.slackUserId === null;
-    // Every connected person's trigger sees each channel message: answer only the sender's own bot.
-    if (!waiting && message.user !== link.details.slackUserId) return null;
+    let externalId = link.externalId;
+    let waiting = link.details.slackUserId === null;
+    if (cos !== null) {
+      const own = await db.channelLink.findUnique({
+        where: {
+          channel_externalId: {
+            channel: "slack",
+            externalId: `${link.details.teamId}:${message.user}`,
+          },
+        },
+        select: { ownerId: true, externalId: true },
+      });
+      waiting = own === null || own.ownerId !== ownerId;
+      if (!waiting && own !== null) externalId = own.externalId;
+    } else if (!waiting && message.user !== link.details.slackUserId)
+      // Every connected person's trigger sees each channel message: answer only the sender's own bot.
+      return null;
     const mention = `<@${link.details.botUserId}>`;
     const mentioned = message.text.includes(mention);
     // A waiting link sees unmentioned posts too, so a link code posted without a mention is spent, not left live.
@@ -89,7 +112,7 @@ export const slackChannel: ChannelModule = {
     };
     return {
       channel: "slack",
-      externalId: link.externalId,
+      externalId,
       ownerId,
       text,
       ...(waiting && {

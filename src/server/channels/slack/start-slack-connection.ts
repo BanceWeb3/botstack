@@ -8,10 +8,12 @@ import { composioClient } from "~/server/clients/composio";
 export const startSlackConnection = async (input: {
   ownerId: string;
   authConfigId: string;
+  /** Where Composio sends the person back; Settings unless a Company OS workspace passes its own page. */
+  callbackUrl?: string;
 }): Promise<string> => {
   const request = await composioCall("connectedAccounts.link", () =>
     composioClient().connectedAccounts.link(input.ownerId, input.authConfigId, {
-      callbackUrl: `${env.BETTER_AUTH_URL}/settings?slack=done`,
+      callbackUrl: input.callbackUrl ?? `${env.BETTER_AUTH_URL}/settings?slack=done`,
       // A reconnect, or a retry after a connect that didn't finish, already has a connection; finishing picks the newest.
       allowMultiple: true,
     }),
