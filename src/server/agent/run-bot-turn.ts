@@ -4,6 +4,7 @@ import {
   convertToModelMessages,
   ToolLoopAgent,
   toUIMessageStream,
+  type ToolSet,
   type UIMessage,
 } from "ai";
 import { finishTurn } from "~/server/agent/_utils/finish-turn";
@@ -45,6 +46,12 @@ export const runBotTurn = async (
     onReleasing?: () => Promise<void> | void;
     /** Runs once the Run exists; a failure after this is noted in the thread under the Run's id. */
     onRunStarted?: (runId: string) => void;
+    /**
+     * A Company OS agent's turn: its own instructions (with a fresh Company OS snapshot) and Company OS tools replace
+     * memory, Composio and the routine tools, and every message is tagged with the member, so one person's
+     * conversation never reaches another person's turn.
+     */
+    cos?: { instructions: string; tools: ToolSet; memberId: string };
   },
   deps?: AgentDeps,
 ) => {
@@ -99,6 +106,12 @@ export const runBotTurn = async (
       speakerBotId: bot.id,
       messages: lastMessage?.role === "user" ? [lastMessage] : [],
     });
+    const cos = input.cos;
+    if (cos !== undefined && lastMessage?.role === "user")
+      await db.message.updateMany({
+        where: { id: lastMessage.id, threadId },
+        data: { memberId: cos.memberId },
+      });
 
     const routine =
       input.source.kind === "routine"
@@ -115,7 +128,15 @@ export const runBotTurn = async (
           })
         : null;
     const outputSource = routine ?? trigger;
-    const memory = await withMemory(agentDeps.memory, {
+    const memory = cos
+      ? {
+          instructions: cos.instructions,
+          tools: {} as ToolSet,
+          prepareStep: () => undefined,
+          onStart: undefined,
+          onEnd: async () => undefined,
+        }
+      : await withMemory(agentDeps.memory, {
       ...memoryIds(bot, threadId),
       instructions: systemPrompt({
         botName: bot.name,
@@ -127,7 +148,9 @@ export const runBotTurn = async (
       }),
     });
     const deliveryFailures: string[] = [];
-    const tools = buildTools({
+    const tools = cos
+      ? buildTools({ composio: {}, memory: {}, bot: {}, cos: cos.tools })
+      : buildTools({
       composio: await agentDeps.composioTools(bot.ownerId),
       // The app's update_soul replaces OpenClaw's: it writes SOUL.md for either preset and sets the name and look too.
       memory: Object.fromEntries(
@@ -171,7 +194,7 @@ export const runBotTurn = async (
       prepareStep: async (step) => {
         if (step.stepNumber > 0)
           await agentDeps.enforceRateLimit("model-step", bot.ownerId);
-        return memory.prepareStep(step);
+        return memory.prepareStep(step as never);
       },
       onStart: memory.onStart,
       onEnd: async (event) => {
@@ -224,6 +247,11 @@ export const runBotTurn = async (
               ? [...new Set(deliveryFailures)].join(" ")
               : null,
         });
+        if (cos !== undefined)
+          await db.message.updateMany({
+            where: { id: run.id, threadId },
+            data: { memberId: cos.memberId },
+          });
         // Settled only once saved, so a failed save can still report a failure.
         settle.failureMessage(turnFailure.message);
       },

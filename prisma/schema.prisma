@@ -78,6 +78,7 @@ model Bot {
   routines             Routine[]
   triggerSubscriptions TriggerSubscription[]
   runs                 Run[]
+  cosAgent             CosAgent?
 
   @@unique([ownerId, nameKey])
 }
@@ -92,6 +93,7 @@ model ChannelLink {
   // Per-channel connection details, shaped by channelLinkDetails.
   details    Json?
   linkedAt   DateTime  @default(now())
+  cosMember  CosMemberLink?
 
   @@unique([channel, externalId])
   @@index([ownerId])
@@ -103,6 +105,7 @@ model LinkCode {
   owner     User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   channel   ChannelId
   expiresAt DateTime
+  cosMember CosLinkCode?
 }
 
 model Thread {
@@ -130,9 +133,12 @@ model Message {
   parts     Json
   // AI SDK UIMessage metadata; `{ failureNote: true }` marks a reply ending in a failure or stop note.
   metadata  Json?
+  // Company OS member this message belongs to: their conversation with a workspace agent stays theirs.
+  memberId  String?
   createdAt DateTime   @default(now())
 
   @@index([threadId, createdAt])
+  @@index([threadId, memberId, createdAt])
 }
 
 model Routine {
@@ -226,6 +232,7 @@ model User {
   channelLinks     ChannelLink[]
   linkCodes        LinkCode[]
   customMcpServers CustomMcpServer[]
+  cosWorkspace     CosWorkspace?
 
   @@unique([email])
   @@map("user")
@@ -324,3 +331,66 @@ model BettermemoryIndexEntry {
 }
 
 // bettermemory:end
+
+// ---- Eoss Labs Company OS bridge. Company OS is the system of record; these rows only map its ids to Botstack's. ----
+
+// One Company OS workspace. `ownerId` is a service user that owns the workspace's bots and channel links.
+model CosWorkspace {
+  // The Company OS workspace id.
+  id           String   @id
+  ownerId      String   @unique
+  owner        User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name         String
+  founder      String   @default("")
+  timezone     String   @default("UTC")
+  // Company OS's public URL the agent tools call.
+  cosUrl       String
+  // Sealed Vercel deployment-protection bypass for a protected preview, if any.
+  bypassSealed String?
+  updatedAt    DateTime @updatedAt
+  agents       CosAgent[]
+}
+
+// One Company OS agent, run by one Botstack bot.
+model CosAgent {
+  // The Company OS agent id.
+  id           String       @id
+  workspaceId  String
+  workspace    CosWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  botId        String       @unique
+  bot          Bot          @relation(fields: [botId], references: [id], onDelete: Cascade)
+  job          String
+  description  String       @default("")
+  instructions String       @default("")
+  abilities    String[]
+  domains      String[]
+  status       String       @default("active")
+  // The agent's Company OS token, sealed with COS_RUNTIME_SECRET; never returned.
+  tokenSealed  String
+  updatedAt    DateTime     @updatedAt
+
+  @@index([workspaceId])
+}
+
+// Which Company OS member a channel link belongs to.
+model CosMemberLink {
+  linkId      String      @id
+  link        ChannelLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  workspaceId String
+  memberId    String
+  memberName  String
+  role        String
+  createdAt   DateTime    @default(now())
+
+  @@index([workspaceId, memberId])
+}
+
+// Which Company OS member a pending link code was issued to.
+model CosLinkCode {
+  code        String   @id
+  linkCode    LinkCode @relation(fields: [code], references: [code], onDelete: Cascade)
+  workspaceId String
+  memberId    String
+  memberName  String
+  role        String
+}

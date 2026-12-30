@@ -19,6 +19,8 @@ export const persistMessages = async (
     channel: ChannelId | null;
     speakerBotId: string;
     messages: UIMessage[];
+    /** The Company OS member the messages belong to, for a Company OS agent's turn. */
+    memberId?: string;
   },
 ) => {
   await db.$transaction(
@@ -38,6 +40,7 @@ export const persistMessages = async (
           role: message.role,
           parts,
           metadata,
+          memberId: input.memberId ?? null,
         },
         update: isAssistant ? { parts, metadata } : {},
       });

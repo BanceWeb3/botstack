@@ -24,6 +24,8 @@ export const buildTools = (sources: {
   composio: ToolSet;
   memory: ToolSet;
   bot: BotTools;
+  /** A Company OS agent's tools, which call Company OS with the agent's token. */
+  cos?: ToolSet;
 }): ToolSet => {
   const sourceOf = new Map<string, string>();
   for (const [source, tools] of Object.entries(sources)) {
@@ -38,5 +40,6 @@ export const buildTools = (sources: {
     ...sources.composio,
     ...sources.memory,
     ...sources.bot,
+    ...sources.cos,
   });
 };

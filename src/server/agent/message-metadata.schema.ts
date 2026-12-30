@@ -10,6 +10,8 @@ export const messageMetadataSchema = z.object({
   createdAt: z.iso.datetime().optional(),
   routine: z.object({ id: z.string(), name: z.string() }).optional(),
   trigger: z.object({ id: z.string(), name: z.string() }).optional(),
+  /** The Company OS member who sent, or was answered in, this message. */
+  member: z.object({ id: z.string(), name: z.string() }).optional(),
 });
 
 export type MessageMetadata = z.infer<typeof messageMetadataSchema>;
