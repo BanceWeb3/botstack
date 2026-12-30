@@ -4,6 +4,7 @@ import { uniqueViolation } from "~/server/bots/_utils/unique-violation";
 import { channelLinkDetails } from "~/server/channels/channel-link-details.schema";
 import { createLinkCode } from "~/server/channels/create-link-code";
 import { ChannelTakenError } from "~/server/channels/errors";
+import { env } from "~/env";
 import { ConflictError, NotFoundError } from "~/server/errors";
 
 export type CosMemberRef = { id: string; name: string; role: string };
@@ -16,14 +17,13 @@ const slackOf = (details: unknown) => {
 /** Whether the deployment has Telegram (Photon) and Slack (Composio) set up; read raw so a missing one never throws. */
 export const channelsOn = () => ({
   telegram: Boolean(
-    process.env.PHOTON_API_KEY &&
-      process.env.PHOTON_WEBHOOK_SECRET &&
-      process.env.PHOTON_TELEGRAM_BOT_USERNAME,
+    env.PHOTON_API_KEY &&
+    env.PHOTON_WEBHOOK_SECRET &&
+    env.COS_TELEGRAM_BOT_USERNAME,
   ),
-  telegramUsername: process.env.PHOTON_TELEGRAM_BOT_USERNAME ?? null,
-  slack: Boolean(
-    process.env.COMPOSIO_SLACK_AUTH_CONFIG_ID && process.env.COMPOSIO_WEBHOOK_SECRET,
-  ),
+  telegramUsername: env.COS_TELEGRAM_BOT_USERNAME,
+  slack: Boolean(env.COS_SLACK_AUTH_CONFIG_ID && env.COMPOSIO_WEBHOOK_SECRET),
+  slackAuthConfigId: env.COS_SLACK_AUTH_CONFIG_ID,
 });
 
 const workspaceOwner = async (db: PrismaClient, workspaceId: string) => {
@@ -76,7 +76,10 @@ export const workspaceStatus = async (
       connected:
         workspaceSlack == null
           ? null
-          : { botName: workspaceSlack.botName ?? null, teamName: workspaceSlack.teamName },
+          : {
+              botName: workspaceSlack.botName ?? null,
+              teamName: workspaceSlack.teamName,
+            },
     },
     links: people,
   };
@@ -85,7 +88,12 @@ export const workspaceStatus = async (
 /** A one-time code for this member: Telegram gets a t.me link, Slack a code to post as `@bot link <code>`. */
 export const createMemberLink = async (
   db: PrismaClient,
-  input: { workspaceId: string; member: CosMemberRef; channel: "telegram" | "slack"; now: Date },
+  input: {
+    workspaceId: string;
+    member: CosMemberRef;
+    channel: "telegram" | "slack";
+    now: Date;
+  },
 ) => {
   const ownerId = await workspaceOwner(db, input.workspaceId);
   const on = channelsOn();
@@ -101,7 +109,12 @@ export const createMemberLink = async (
       cosMember: { workspaceId: input.workspaceId, memberId: input.member.id },
     },
   });
-  const code = await createLinkCode({ db, ownerId, channel: input.channel, now: input.now });
+  const code = await createLinkCode({
+    db,
+    ownerId,
+    channel: input.channel,
+    now: input.now,
+  });
   await db.cosLinkCode.create({
     data: {
       code,
@@ -119,7 +132,12 @@ export const createMemberLink = async (
 /** Removes a member's link; only their own unless `all` (an Admin). */
 export const deleteMemberLink = async (
   db: PrismaClient,
-  input: { workspaceId: string; linkId: string; memberId: string; all: boolean },
+  input: {
+    workspaceId: string;
+    linkId: string;
+    memberId: string;
+    all: boolean;
+  },
 ) => {
   const ownerId = await workspaceOwner(db, input.workspaceId);
   const link = await db.channelLink.findFirst({
@@ -127,7 +145,8 @@ export const deleteMemberLink = async (
     include: { cosMember: true },
   });
   if (link === null || link.cosMember === null) throw new NotFoundError("link");
-  if (!input.all && link.cosMember.memberId !== input.memberId) throw new NotFoundError("link");
+  if (!input.all && link.cosMember.memberId !== input.memberId)
+    throw new NotFoundError("link");
   await db.channelLink.delete({ where: { id: link.id } });
   return { ok: true };
 };
@@ -135,10 +154,20 @@ export const deleteMemberLink = async (
 /** Records which member a just-claimed Telegram link belongs to. */
 export const recordTelegramMember = async (
   db: PrismaClient,
-  input: { externalId: string; member: { workspaceId: string; memberId: string; memberName: string; role: string } },
+  input: {
+    externalId: string;
+    member: {
+      workspaceId: string;
+      memberId: string;
+      memberName: string;
+      role: string;
+    };
+  },
 ) => {
   const link = await db.channelLink.findUnique({
-    where: { channel_externalId: { channel: "telegram", externalId: input.externalId } },
+    where: {
+      channel_externalId: { channel: "telegram", externalId: input.externalId },
+    },
     select: { id: true },
   });
   if (link === null) return;
@@ -161,7 +190,12 @@ export const claimCosSlackLink = async (
     linkExternalId: string;
     senderId: string;
     senderExternalId: string;
-    member: { workspaceId: string; memberId: string; memberName: string; role: string } | null;
+    member: {
+      workspaceId: string;
+      memberId: string;
+      memberName: string;
+      role: string;
+    } | null;
   },
 ): Promise<string> => {
   const { member } = input;
@@ -170,18 +204,36 @@ export const claimCosSlackLink = async (
   try {
     return await db.$transaction(async (tx) => {
       const workspaceLink = await tx.channelLink.findUnique({
-        where: { channel_externalId: { channel: "slack", externalId: input.linkExternalId } },
+        where: {
+          channel_externalId: {
+            channel: "slack",
+            externalId: input.linkExternalId,
+          },
+        },
       });
       const details = slackOf(workspaceLink?.details);
-      if (workspaceLink === null || workspaceLink.ownerId !== input.ownerId || details === null)
+      if (
+        workspaceLink === null ||
+        workspaceLink.ownerId !== input.ownerId ||
+        details === null
+      )
         return "Slack was disconnected meanwhile. Ask an Admin to connect it again in Company OS.";
       const link = await tx.channelLink.upsert({
-        where: { channel_externalId: { channel: "slack", externalId: input.senderExternalId } },
+        where: {
+          channel_externalId: {
+            channel: "slack",
+            externalId: input.senderExternalId,
+          },
+        },
         create: {
           ownerId: input.ownerId,
           channel: "slack",
           externalId: input.senderExternalId,
-          details: { ...details, slackUserId: input.senderId, userName: member.memberName },
+          details: {
+            ...details,
+            slackUserId: input.senderId,
+            userName: member.memberName,
+          },
         },
         update: {},
       });

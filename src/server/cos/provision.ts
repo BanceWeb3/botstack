@@ -6,14 +6,8 @@ import { isNameKeyViolation } from "~/server/bots/_utils/is-name-key-violation";
 import { toNameKey } from "~/server/bots/_utils/name-key";
 import { allowedCosUrl } from "~/server/cos/cos-api";
 import { seal } from "~/server/cos/seal";
+import { CosNeedsKeyError } from "~/server/cos/errors";
 import { ConflictError } from "~/server/errors";
-
-export class CosNeedsKeyError extends ConflictError {
-  readonly code = "needs_key";
-  constructor() {
-    super("needs key");
-  }
-}
 
 export const agentBody = z.object({
   workspace: z.object({
@@ -22,7 +16,10 @@ export const agentBody = z.object({
     founder: z.string().max(200).default(""),
     timezone: z.string().max(64).default("UTC"),
   }),
-  cos: z.object({ url: z.string().max(300), bypass: z.string().max(200).nullish() }),
+  cos: z.object({
+    url: z.string().max(300),
+    bypass: z.string().max(200).nullish(),
+  }),
   agent: z.object({
     name: z.string().min(1).max(40),
     job: z.string().max(40),
@@ -50,7 +47,8 @@ export const upsertCosAgent = async (
 ) => {
   const { body, agentId, secret } = input;
   const cosUrl = body.cos.url.replace(/\/+$/, "");
-  if (!allowedCosUrl(`${cosUrl}/`)) throw new ConflictError("That Company OS address isn't allowed.");
+  if (!allowedCosUrl(`${cosUrl}/`))
+    throw new ConflictError("That Company OS address isn't allowed.");
   const ownerId = ownerIdOf(body.workspace.id);
   const nameKey = toNameKey(body.agent.name);
   try {
@@ -80,12 +78,17 @@ export const upsertCosAgent = async (
       const existing = await tx.cosAgent.findUnique({ where: { id: agentId } });
       if (existing !== null && existing.workspaceId !== body.workspace.id)
         throw new ConflictError("That agent belongs to another workspace.");
-      if (existing === null && body.token === undefined) throw new CosNeedsKeyError();
+      if (existing === null && body.token === undefined)
+        throw new CosNeedsKeyError();
       const isMain = body.agent.is_default && body.agent.status !== "archived";
       // At most one main bot per owner (a partial unique index): clear the old one first.
       if (isMain)
         await tx.bot.updateMany({
-          where: { ownerId, isMain: true, ...(existing && { id: { not: existing.botId } }) },
+          where: {
+            ownerId,
+            isMain: true,
+            ...(existing && { id: { not: existing.botId } }),
+          },
           data: { isMain: false },
         });
       const botData = {
@@ -102,7 +105,9 @@ export const upsertCosAgent = async (
         abilities: body.agent.abilities,
         domains: body.agent.domains ?? [],
         status: body.agent.status,
-        ...(body.token !== undefined && { tokenSealed: seal(secret, body.token) }),
+        ...(body.token !== undefined && {
+          tokenSealed: seal(secret, body.token),
+        }),
       };
       if (existing === null) {
         const bot = await tx.bot.create({ data: { ownerId, ...botData } });
@@ -123,14 +128,19 @@ export const upsertCosAgent = async (
     });
   } catch (error) {
     if (error instanceof Error && isNameKeyViolation(error))
-      throw new ConflictError("Another agent in this workspace already has that name.");
+      throw new ConflictError(
+        "Another agent in this workspace already has that name.",
+      );
     throw error;
   }
 };
 
 /** Removes an archived agent's bot, its conversation and its sealed key. */
 export const deleteCosAgent = async (db: PrismaClient, agentId: string) => {
-  const agent = await db.cosAgent.findUnique({ where: { id: agentId }, select: { botId: true } });
+  const agent = await db.cosAgent.findUnique({
+    where: { id: agentId },
+    select: { botId: true },
+  });
   if (agent !== null) await db.bot.delete({ where: { id: agent.botId } });
   return { ok: true };
 };

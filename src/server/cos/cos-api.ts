@@ -1,5 +1,6 @@
 import "server-only";
-import { env } from "~/server/cos/env";
+import { z } from "zod";
+import { env } from "~/env";
 import { unseal } from "~/server/cos/seal";
 
 export type CosCaller = {
@@ -10,8 +11,9 @@ export type CosCaller = {
 
 /** A Company OS answer a tool hands back to the model: never thrown, so the agent can explain what went wrong. */
 export type CosResult =
-  | { ok: true; data: unknown }
-  | { ok: false; status: number; error: string };
+  { ok: true; data: unknown } | { ok: false; status: number; error: string };
+
+const errorBody = z.object({ error: z.unknown() });
 
 /** Calls Company OS's agent API as this agent, with its own scoped key. */
 export const cosApi = async (
@@ -23,7 +25,11 @@ export const cosApi = async (
 ): Promise<CosResult> => {
   const secret = env.COS_RUNTIME_SECRET;
   if (secret === undefined)
-    return { ok: false, status: 503, error: "The Company OS link is not configured." };
+    return {
+      ok: false,
+      status: 503,
+      error: "The Company OS link is not configured.",
+    };
   const headers: Record<string, string> = {
     authorization: `Bearer ${unseal(secret, caller.tokenSealed)}`,
     accept: "application/json",
@@ -41,10 +47,10 @@ export const cosApi = async (
     });
     const json: unknown = await response.json().catch(() => ({}));
     if (!response.ok) {
-      const error =
-        typeof json === "object" && json !== null && "error" in json
-          ? String((json as { error: unknown }).error)
-          : `Company OS answered ${response.status}.`;
+      const parsed = errorBody.safeParse(json);
+      const error = parsed.success
+        ? String(parsed.data.error)
+        : `Company OS answered ${response.status}.`;
       return { ok: false, status: response.status, error: error.slice(0, 300) };
     }
     return { ok: true, data: json };
@@ -62,14 +68,12 @@ export const cosApi = async (
 
 /** Whether `url` is an allowed Company OS origin (https only, unless it's localhost for development). */
 export const allowedCosUrl = (url: string): boolean => {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
+  const parsed = URL.canParse(url) ? new URL(url) : null;
+  if (parsed === null) return false;
+  const local =
+    parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+  if (parsed.protocol !== "https:" && !(local && parsed.protocol === "http:"))
     return false;
-  }
-  const local = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
-  if (parsed.protocol !== "https:" && !(local && parsed.protocol === "http:")) return false;
   if (parsed.pathname !== "/" || parsed.search || parsed.username) return false;
   const allowed = (env.COS_ALLOWED_ORIGINS ?? "")
     .split(",")

@@ -17,8 +17,11 @@ export const cosTools = (input: {
   member: { id: string; name: string };
   fetcher?: typeof fetch;
 }): ToolSet => {
-  const call = (method: "GET" | "POST" | "PATCH", path: string, body?: unknown) =>
-    cosApi(input.caller, method, path, body, input.fetcher).then(out);
+  const call = (
+    method: "GET" | "POST" | "PATCH",
+    path: string,
+    body?: unknown,
+  ) => cosApi(input.caller, method, path, body, input.fetcher).then(out);
   const can = (ability: string) => input.abilities.includes(ability);
   const asked = `asked by ${input.member.name}`;
   const tools: ToolSet = {
@@ -33,7 +36,9 @@ export const cosTools = (input: {
         "Search Company OS items (ops work). Filter by status, assignee name, workstream, overdue or text.",
       inputSchema: z.object({
         q: z.string().max(200).optional(),
-        status: z.enum(["intake", "owned", "in_motion", "blocked", "done"]).optional(),
+        status: z
+          .enum(["intake", "owned", "in_motion", "blocked", "done"])
+          .optional(),
         assignee: z.string().max(100).optional(),
         workstream: z.string().max(100).optional(),
         domain: z.string().max(100).optional(),
@@ -44,13 +49,15 @@ export const cosTools = (input: {
         const query = new URLSearchParams();
         for (const [key, value] of Object.entries(args))
           if (value === true) query.set(key, "1");
-          else if (typeof value === "string" && value !== "") query.set(key, value);
+          else if (typeof value === "string" && value !== "")
+            query.set(key, value);
         const qs = query.toString();
         return call("GET", `items${qs ? `?${qs}` : ""}`);
       },
     }),
     cos_get_item: tool({
-      description: "Read one Company OS item with its comments, by key (like OPS-12) or id.",
+      description:
+        "Read one Company OS item with its comments, by key (like OPS-12) or id.",
       inputSchema: z.object({ item: ref }),
       execute: ({ item }) => call("GET", `items/${encodeURIComponent(item)}`),
     }),
@@ -58,9 +65,12 @@ export const cosTools = (input: {
       description:
         "List the Founder Queue. state: founder_only (only the founder can decide), routed, booked or killed.",
       inputSchema: z.object({
-        state: z.enum(["founder_only", "routed", "booked", "killed"]).optional(),
+        state: z
+          .enum(["founder_only", "routed", "booked", "killed"])
+          .optional(),
       }),
-      execute: ({ state }) => call("GET", `queue${state ? `?state=${state}` : ""}`),
+      execute: ({ state }) =>
+        call("GET", `queue${state ? `?state=${state}` : ""}`),
     }),
     cos_log_note: tool({
       description:
@@ -71,7 +81,8 @@ export const cosTools = (input: {
         item_ref: ref.optional(),
         queue_item_id: z.uuid().optional(),
       }),
-      execute: (args) => call("POST", "events", { ...args, payload: { member: input.member } }),
+      execute: (args) =>
+        call("POST", "events", { ...args, payload: { member: input.member } }),
     }),
   };
   if (can("add_to_queue"))
@@ -86,7 +97,11 @@ export const cosTools = (input: {
         source: z.enum(["agent", "slack", "email", "meeting"]).optional(),
       }),
       execute: (args) =>
-        call("POST", "queue", { source: "agent", sender: input.member.name, ...args }),
+        call("POST", "queue", {
+          source: "agent",
+          sender: input.member.name,
+          ...args,
+        }),
     });
   if (can("route"))
     tools.cos_route = tool({
@@ -104,10 +119,17 @@ export const cosTools = (input: {
     });
   if (can("draft"))
     tools.cos_draft_reply = tool({
-      description: "Save a drafted reply on a Founder Queue item for a person to review and send.",
-      inputSchema: z.object({ queue_item_id: z.uuid(), draft_reply: z.string().min(1).max(5000) }),
+      description:
+        "Save a drafted reply on a Founder Queue item for a person to review and send.",
+      inputSchema: z.object({
+        queue_item_id: z.uuid(),
+        draft_reply: z.string().min(1).max(5000),
+      }),
       execute: ({ queue_item_id, draft_reply }) =>
-        call("PATCH", `queue/${queue_item_id}`, { action: "draft", draft_reply }),
+        call("PATCH", `queue/${queue_item_id}`, {
+          action: "draft",
+          draft_reply,
+        }),
     });
   if (can("escalate"))
     tools.cos_escalate = tool({
@@ -119,7 +141,8 @@ export const cosTools = (input: {
         title: z.string().min(1).max(300).optional(),
         detail: z.string().max(5000).optional(),
       }),
-      execute: (args) => call("POST", "escalations", { sender: input.member.name, ...args }),
+      execute: (args) =>
+        call("POST", "escalations", { sender: input.member.name, ...args }),
     });
   if (can("create_items"))
     tools.cos_create_item = tool({
@@ -128,9 +151,16 @@ export const cosTools = (input: {
         workstream: ref,
         title: z.string().min(1).max(300),
         assignee: z.string().max(100).optional(),
-        due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-        priority: z.enum(["urgent", "high", "medium", "low", "none"]).optional(),
-        status: z.enum(["intake", "owned", "in_motion", "blocked", "done"]).optional(),
+        due: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .optional(),
+        priority: z
+          .enum(["urgent", "high", "medium", "low", "none"])
+          .optional(),
+        status: z
+          .enum(["intake", "owned", "in_motion", "blocked", "done"])
+          .optional(),
         desc: z.string().max(5000).optional(),
       }),
       execute: (args) => call("POST", "items", args),
@@ -141,10 +171,18 @@ export const cosTools = (input: {
         "Change a Company OS item (status, assignee, due date, priority, title) or add a comment, such as a chase or an update someone gave you.",
       inputSchema: z.object({
         item: ref,
-        status: z.enum(["intake", "owned", "in_motion", "blocked", "done"]).optional(),
+        status: z
+          .enum(["intake", "owned", "in_motion", "blocked", "done"])
+          .optional(),
         assignee: z.string().max(100).optional(),
-        due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-        priority: z.enum(["urgent", "high", "medium", "low", "none"]).optional(),
+        due: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .nullable()
+          .optional(),
+        priority: z
+          .enum(["urgent", "high", "medium", "low", "none"])
+          .optional(),
         title: z.string().min(1).max(300).optional(),
         comment: z.string().min(1).max(5000).optional(),
       }),
@@ -168,7 +206,10 @@ export const cosTools = (input: {
             z.object({
               title: z.string().min(1).max(300),
               owner: z.string().max(200).optional(),
-              due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+              due: z
+                .string()
+                .regex(/^\d{4}-\d{2}-\d{2}$/)
+                .optional(),
               founder: z.boolean().optional(),
               detail: z.string().max(5000).optional(),
             }),

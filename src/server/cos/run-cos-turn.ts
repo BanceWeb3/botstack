@@ -48,7 +48,13 @@ export const loadMemberMessages = async (
 
 const saveNote = async (
   db: PrismaClient,
-  input: { threadId: string; botId: string; member: CosMember; text: string; channel: ChannelId | null },
+  input: {
+    threadId: string;
+    botId: string;
+    member: CosMember;
+    text: string;
+    channel: ChannelId | null;
+  },
 ) => {
   await persistMessages(db, {
     threadId: input.threadId,
@@ -82,7 +88,12 @@ export const runCosTurn = async (
     fetcher?: typeof fetch;
     now?: () => Date;
   },
-  input: { botId: string; member: CosMember; channel: ChannelId | "web"; text: string },
+  input: {
+    botId: string;
+    member: CosMember;
+    channel: ChannelId | "web";
+    text: string;
+  },
 ): Promise<{ text: string; failed: boolean }> => {
   const { db } = deps;
   const agent = await db.cosAgent.findUnique({
@@ -92,7 +103,10 @@ export const runCosTurn = async (
   if (agent === null) throw new NotFoundError("agent");
   const channel = input.channel === "web" ? null : input.channel;
   if (agent.status !== "active")
-    return { text: `${agent.bot.name} is paused. An Admin can resume it in Company OS.`, failed: true };
+    return {
+      text: `${agent.bot.name} is paused. An Admin can resume it in Company OS.`,
+      failed: true,
+    };
 
   const thread = await db.thread.upsert({
     where: { botId: input.botId },
@@ -121,10 +135,22 @@ export const runCosTurn = async (
     tokenSealed: agent.tokenSealed,
     bypassSealed: agent.workspace.bypassSealed,
   };
-  const snapshot = await cosApi(caller, "GET", "snapshot", undefined, deps.fetcher);
+  const snapshot = await cosApi(
+    caller,
+    "GET",
+    "snapshot",
+    undefined,
+    deps.fetcher,
+  );
   if (!snapshot.ok) {
     const text = `I couldn't read Company OS just now (${snapshot.error}), so I haven't done anything. Try again in a minute.`;
-    await saveNote(db, { threadId: thread.id, botId: input.botId, member: input.member, text, channel });
+    await saveNote(db, {
+      threadId: thread.id,
+      botId: input.botId,
+      member: input.member,
+      text,
+      channel,
+    });
     return { text, failed: true };
   }
   const messages = await loadMemberMessages(db, thread.id, input.member.id);
@@ -161,7 +187,13 @@ export const runCosTurn = async (
     deps.agentDeps,
   ).catch(async (error: unknown) => {
     const text = userMessageOf(error);
-    await saveNote(db, { threadId: thread.id, botId: input.botId, member: input.member, text, channel });
+    await saveNote(db, {
+      threadId: thread.id,
+      botId: input.botId,
+      member: input.member,
+      text,
+      channel,
+    });
     return { failure: text };
   });
   if ("failure" in turn) return { text: turn.failure, failed: true };
@@ -177,7 +209,9 @@ export const runCosTurn = async (
       data: {
         memberId: input.member.id,
         metadata: {
-          ...(typeof saved.metadata === "object" && saved.metadata !== null ? saved.metadata : {}),
+          ...(typeof saved.metadata === "object" && saved.metadata !== null
+            ? saved.metadata
+            : {}),
           member: memberTag,
         },
       },
@@ -185,8 +219,13 @@ export const runCosTurn = async (
   const parts = partsSchema.safeParse(saved?.parts);
   const text = parts.success
     ? parts.data
-        .flatMap((part) => (part.type === "text" && part.text !== undefined ? [part.text] : []))
+        .flatMap((part) =>
+          part.type === "text" && part.text !== undefined ? [part.text] : [],
+        )
         .join("\n\n")
     : "";
-  return { text: text === "" ? (failureMessage ?? "Done.") : text, failed: failureMessage !== null };
+  return {
+    text: text === "" ? (failureMessage ?? "Done.") : text,
+    failed: failureMessage !== null,
+  };
 };

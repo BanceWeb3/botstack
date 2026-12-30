@@ -31,7 +31,12 @@ export const verifyCos = async (input: {
   seen: (sig: string) => Promise<boolean>;
 }): Promise<boolean> => {
   const { ts, sig } = input;
-  if (ts === null || sig === null || !/^\d{10,16}$/.test(ts) || !/^[0-9a-f]{64}$/.test(sig))
+  if (
+    ts === null ||
+    sig === null ||
+    !/^\d{10,16}$/.test(ts) ||
+    !/^[0-9a-f]{64}$/.test(sig)
+  )
     return false;
   if (Math.abs(input.now - Number(ts)) > windowMilliseconds) return false;
   const want = Buffer.from(

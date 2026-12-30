@@ -119,7 +119,11 @@ const answerOf = async (
     await message.reply.typing().catch(() => undefined);
     const turn = await runCosTurn(deps, {
       botId: cosTarget.botId,
-      member: { id: member.memberId, name: member.memberName, role: member.role },
+      member: {
+        id: member.memberId,
+        name: member.memberName,
+        role: member.role,
+      },
       channel: message.channel,
       text: cosTarget.text,
     });

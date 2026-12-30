@@ -63,6 +63,18 @@ const serverSchema = {
   PHOTON_API_KEY: z.string().min(1).optional(),
   PHOTON_WEBHOOK_SECRET: z.string().min(1).optional(),
   COMPOSIO_WEBHOOK_SECRET: z.string().min(1).optional(),
+  // Eoss Labs Company OS link: the secret Company OS signs every request with, and the origins agents may call.
+  COS_RUNTIME_SECRET: z
+    .string()
+    .min(32, {
+      error:
+        "COS_RUNTIME_SECRET must be at least 32 characters, the same value as in Company OS",
+    })
+    .optional(),
+  COS_ALLOWED_ORIGINS: z.string().min(1).optional(),
+  // The same values the Slack and Telegram modules read; Company OS reports from them which channels are on.
+  COS_SLACK_AUTH_CONFIG_ID: z.string().min(1).optional(),
+  COS_TELEGRAM_BOT_USERNAME: z.string().min(1).optional(),
   PORT: z.coerce
     .number({ error: "PORT must be a port number, for example 3000" })
     .int({ error: "PORT must be a port number, for example 3000" })
@@ -111,6 +123,10 @@ export function createBotstackEnv(runtimeEnv, options = {}) {
       PHOTON_API_KEY: runtimeEnv.PHOTON_API_KEY,
       PHOTON_WEBHOOK_SECRET: runtimeEnv.PHOTON_WEBHOOK_SECRET,
       COMPOSIO_WEBHOOK_SECRET: runtimeEnv.COMPOSIO_WEBHOOK_SECRET,
+      COS_RUNTIME_SECRET: runtimeEnv.COS_RUNTIME_SECRET,
+      COS_ALLOWED_ORIGINS: runtimeEnv.COS_ALLOWED_ORIGINS,
+      COS_SLACK_AUTH_CONFIG_ID: runtimeEnv.COS_SLACK_AUTH_CONFIG_ID,
+      COS_TELEGRAM_BOT_USERNAME: runtimeEnv.COS_TELEGRAM_BOT_USERNAME,
       PORT: runtimeEnv.PORT,
       NODE_ENV: runtimeEnv.NODE_ENV,
     },
@@ -153,6 +169,10 @@ export const env = createBotstackEnv(
     PHOTON_API_KEY: process.env.PHOTON_API_KEY,
     PHOTON_WEBHOOK_SECRET: process.env.PHOTON_WEBHOOK_SECRET,
     COMPOSIO_WEBHOOK_SECRET: process.env.COMPOSIO_WEBHOOK_SECRET,
+    COS_RUNTIME_SECRET: process.env.COS_RUNTIME_SECRET,
+    COS_ALLOWED_ORIGINS: process.env.COS_ALLOWED_ORIGINS,
+    COS_SLACK_AUTH_CONFIG_ID: process.env.COMPOSIO_SLACK_AUTH_CONFIG_ID,
+    COS_TELEGRAM_BOT_USERNAME: process.env.PHOTON_TELEGRAM_BOT_USERNAME,
     PORT: process.env.PORT,
     NODE_ENV: process.env.NODE_ENV,
   },

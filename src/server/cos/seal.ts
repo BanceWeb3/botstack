@@ -21,7 +21,8 @@ export const seal = (secret: string, plain: string): string => {
 
 export const unseal = (secret: string, sealed: string): string => {
   const [iv, tag, body] = sealed.split(".");
-  if (!iv || !tag || body === undefined) throw new Error("sealed value is malformed");
+  if (!iv || !tag || body === undefined)
+    throw new Error("sealed value is malformed");
   const decipher = createDecipheriv(
     "aes-256-gcm",
     keyOf(secret),

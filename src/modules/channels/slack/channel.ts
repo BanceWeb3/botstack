@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import type { PrismaClient } from "~/generated/prisma/client";
 import { findSlackLink } from "~/modules/channels/slack/_utils/find-slack-link";
 import { sendSlackDirect } from "~/modules/channels/slack/_utils/send-slack-direct";
 import { sendSlackReply } from "~/modules/channels/slack/_utils/send-slack-reply";
@@ -80,23 +81,14 @@ export const slackChannel: ChannelModule = {
       waitingOnly: cos !== null,
     });
     if (link === null || !message.user) return null;
-    let externalId = link.externalId;
-    let waiting = link.details.slackUserId === null;
-    if (cos !== null) {
-      const own = await db.channelLink.findUnique({
-        where: {
-          channel_externalId: {
-            channel: "slack",
-            externalId: `${link.details.teamId}:${message.user}`,
-          },
-        },
-        select: { ownerId: true, externalId: true },
-      });
-      waiting = own === null || own.ownerId !== ownerId;
-      if (!waiting && own !== null) externalId = own.externalId;
-    } else if (!waiting && message.user !== link.details.slackUserId)
-      // Every connected person's trigger sees each channel message: answer only the sender's own bot.
-      return null;
+    const sender = await slackSender(db, {
+      cos: cos !== null,
+      ownerId,
+      link,
+      slackUser: message.user,
+    });
+    if (sender === null) return null;
+    const { externalId, waiting } = sender;
     const mention = `<@${link.details.botUserId}>`;
     const mentioned = message.text.includes(mention);
     // A waiting link sees unmentioned posts too, so a link code posted without a mention is spent, not left live.
@@ -130,4 +122,41 @@ export const slackChannel: ChannelModule = {
       },
     };
   },
+};
+
+/** Which link a Slack message belongs to, and whether it's from someone not linked yet; null when it isn't for this bot. */
+const slackSender = async (
+  db: PrismaClient,
+  input: {
+    cos: boolean;
+    ownerId: string;
+    link: {
+      externalId: string;
+      details: { teamId: string; slackUserId: string | null };
+    };
+    slackUser: string;
+  },
+): Promise<{ externalId: string; waiting: boolean } | null> => {
+  const { link } = input;
+  if (input.cos) {
+    // A Company OS workspace link always waits; each member who claimed a code has a link of their own.
+    const own = await db.channelLink.findUnique({
+      where: {
+        channel_externalId: {
+          channel: "slack",
+          externalId: `${link.details.teamId}:${input.slackUser}`,
+        },
+      },
+      select: { ownerId: true, externalId: true },
+    });
+    return own !== null && own.ownerId === input.ownerId
+      ? { externalId: own.externalId, waiting: false }
+      : { externalId: link.externalId, waiting: true };
+  }
+  if (link.details.slackUserId === null)
+    return { externalId: link.externalId, waiting: true };
+  // Every connected person's trigger sees each channel message: answer only the sender's own bot.
+  return input.slackUser === link.details.slackUserId
+    ? { externalId: link.externalId, waiting: false }
+    : null;
 };

@@ -128,79 +128,84 @@ export const runBotTurn = async (
           })
         : null;
     const outputSource = routine ?? trigger;
-    const memory = cos
-      ? {
-          instructions: cos.instructions,
-          tools: {} as ToolSet,
-          prepareStep: () => undefined,
-          onStart: undefined,
-          onEnd: async () => undefined,
-        }
-      : await withMemory(agentDeps.memory, {
-      ...memoryIds(bot, threadId),
-      instructions: systemPrompt({
-        botName: bot.name,
-        ownerName: bot.owner.name,
-        source: input.source,
-        routine: routine ?? undefined,
-        trigger: trigger ?? undefined,
-        memoryPrompt: memoryPreset.prompt,
-      }),
-    });
-    const deliveryFailures: string[] = [];
-    const tools = cos
-      ? buildTools({ composio: {}, memory: {}, bot: {}, cos: cos.tools })
-      : buildTools({
-      composio: await agentDeps.composioTools(bot.ownerId),
-      // The app's update_soul replaces OpenClaw's: it writes SOUL.md for either preset and sets the name and look too.
-      memory: Object.fromEntries(
-        Object.entries(memory.tools).filter(([name]) => name !== "update_soul"),
-      ),
-      bot: {
-        update_soul: updateSoulTool({
-          db,
-          files: await createMemoryFiles(db),
-          bot: { id: bot.id, ownerId: bot.ownerId },
-        }),
-        ...routineTools({
-          db,
-          bot,
-          enforceRateLimit: agentDeps.enforceRateLimit,
-          now: () => new Date(),
-        }),
-        ...triggerTools({
-          db,
-          bot,
-          enforceRateLimit: agentDeps.enforceRateLimit,
-          now: () => new Date(),
-        }),
-        ...(outputSource?.outputFormat != null &&
-          outputSource.outputChannels.length > 0 && {
-            deliver_output: deliverOutputTool({
-              db,
-              bot,
-              source: outputSource,
-              onDeliveryFailure: (message) => deliveryFailures.push(message),
+    // A Company OS turn has no memory: Company OS is its only record, and one member's words never reach another's.
+    const memory =
+      cos !== undefined
+        ? null
+        : await withMemory(agentDeps.memory, {
+            ...memoryIds(bot, threadId),
+            instructions: systemPrompt({
+              botName: bot.name,
+              ownerName: bot.owner.name,
+              source: input.source,
+              routine: routine ?? undefined,
+              trigger: trigger ?? undefined,
+              memoryPrompt: memoryPreset.prompt,
             }),
-          }),
-      },
-    });
+          });
+    const deliveryFailures: string[] = [];
+    const tools =
+      memory === null
+        ? buildTools({
+            composio: {},
+            memory: {},
+            bot: {},
+            cos: cos?.tools ?? {},
+          })
+        : buildTools({
+            composio: await agentDeps.composioTools(bot.ownerId),
+            // The app's update_soul replaces OpenClaw's: it writes SOUL.md for either preset and sets the name and look too.
+            memory: Object.fromEntries(
+              Object.entries(memory.tools).filter(
+                ([name]) => name !== "update_soul",
+              ),
+            ),
+            bot: {
+              update_soul: updateSoulTool({
+                db,
+                files: await createMemoryFiles(db),
+                bot: { id: bot.id, ownerId: bot.ownerId },
+              }),
+              ...routineTools({
+                db,
+                bot,
+                enforceRateLimit: agentDeps.enforceRateLimit,
+                now: () => new Date(),
+              }),
+              ...triggerTools({
+                db,
+                bot,
+                enforceRateLimit: agentDeps.enforceRateLimit,
+                now: () => new Date(),
+              }),
+              ...(outputSource?.outputFormat != null &&
+                outputSource.outputChannels.length > 0 && {
+                  deliver_output: deliverOutputTool({
+                    db,
+                    bot,
+                    source: outputSource,
+                    onDeliveryFailure: (message) =>
+                      deliveryFailures.push(message),
+                  }),
+                }),
+            },
+          });
 
     const streamFailure: { message: string | null } = { message: null };
     const agent = new ToolLoopAgent({
       model: agentDeps.model,
-      instructions: memory.instructions,
+      instructions: memory?.instructions ?? cos?.instructions ?? "",
       tools,
       prepareStep: async (step) => {
         if (step.stepNumber > 0)
           await agentDeps.enforceRateLimit("model-step", bot.ownerId);
-        return memory.prepareStep(step as never);
+        return memory?.prepareStep(step);
       },
-      onStart: memory.onStart,
+      onStart: memory?.onStart,
       onEnd: async (event) => {
         // Saving the transcript to memory is best effort; the reply already went out.
         await Promise.resolve()
-          .then(() => memory.onEnd(event))
+          .then(() => memory?.onEnd(event))
           .catch((error: unknown) =>
             log.warn("Memory could not save the turn", {
               runId: run.id,

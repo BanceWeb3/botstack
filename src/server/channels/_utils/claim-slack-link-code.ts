@@ -117,14 +117,15 @@ export const claimSlackLinkCode = async (
             : cosWorkspace !== null
               ? await claimCosSlackLink(db, {
                   ...input,
-                  member: cosCodes.find((code) => code.code === claimed.code) ?? null,
+                  member:
+                    cosCodes.find((code) => code.code === claimed.code) ?? null,
                 })
               : await nameLink(db, input).catch((error: unknown) => {
-                // The same Slack account linked to someone between the check above and the update.
-                if (error instanceof Error && uniqueViolation(error) !== null)
-                  return linkedElsewhere;
-                throw error;
-              });
+                  // The same Slack account linked to someone between the check above and the update.
+                  if (error instanceof Error && uniqueViolation(error) !== null)
+                    return linkedElsewhere;
+                  throw error;
+                });
   log.info("Slack link code", {
     outcome:
       reply === usedUp

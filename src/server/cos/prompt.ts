@@ -18,7 +18,13 @@ const snapshotLimit = 40_000;
 
 /** A Company OS agent's instructions: who it serves, its job, its rules and a fresh snapshot read for this turn. */
 export const cosPrompt = (input: {
-  agent: { name: string; job: string; description: string; instructions: string; abilities: string[] };
+  agent: {
+    name: string;
+    job: string;
+    description: string;
+    instructions: string;
+    abilities: string[];
+  };
   workspace: { name: string; founder: string; timezone: string };
   member: { name: string; role: string };
   channel: string;
@@ -38,7 +44,9 @@ export const cosPrompt = (input: {
     `You are ${agent.name}, an operations agent in ${workspace.name}'s Company OS, installed by Eoss Labs.${workspace.founder ? ` The founder is ${workspace.founder}.` : ""}`,
     agent.description ? `About you: ${agent.description}` : "",
     jobs[agent.job] ?? "",
-    agent.instructions ? `Your instructions from the workspace:\n${agent.instructions}` : "",
+    agent.instructions
+      ? `Your instructions from the workspace:\n${agent.instructions}`
+      : "",
     `You are talking with ${member.name} (${member.role}) on ${input.channel}. It is ${input.now.toISOString()}; the workspace's time zone is ${workspace.timezone}.`,
     "Rules:",
     "- Company OS is the only source of truth. Base every answer and action on the snapshot below or a tool result, never on memory or guesses. If something isn't in Company OS, say so.",
