@@ -7,9 +7,18 @@ import { sendSlackReply } from "~/modules/channels/slack/_utils/send-slack-reply
 import { env } from "~/modules/channels/slack/env";
 import type { ChannelModule } from "~/modules/channels/types";
 import { channelLinkDetails } from "~/server/channels/channel-link-details.schema";
-import { ChannelSendFailedError } from "~/server/channels/errors";
+import {
+  ChannelNotSetUpError,
+  ChannelSendFailedError,
+} from "~/server/channels/errors";
 import { finishSlackConnection } from "~/server/channels/slack/finish-slack-connection";
 import { startSlackConnection } from "~/server/channels/slack/start-slack-connection";
+
+const authConfigId = () => {
+  if (!env.COMPOSIO_SLACK_AUTH_CONFIG_ID)
+    throw new ChannelNotSetUpError("slack");
+  return env.COMPOSIO_SLACK_AUTH_CONFIG_ID;
+};
 
 const channelMessageTrigger = "SLACKBOT_CHANNEL_MESSAGE_RECEIVED";
 
@@ -38,13 +47,13 @@ export const slackChannel: ChannelModule = {
     createLink: ({ ownerId }) =>
       startSlackConnection({
         ownerId,
-        authConfigId: env.COMPOSIO_SLACK_AUTH_CONFIG_ID,
+        authConfigId: authConfigId(),
       }),
     finishLink: ({ db, ownerId, now }) =>
       finishSlackConnection(db, {
         ownerId,
         now,
-        authConfigId: env.COMPOSIO_SLACK_AUTH_CONFIG_ID,
+        authConfigId: authConfigId(),
       }),
   },
   send: async ({ link, text }) => {

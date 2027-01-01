@@ -9,7 +9,9 @@ const message =
 export const envSchema = {
   COMPOSIO_SLACK_AUTH_CONFIG_ID: z
     .string({ error: message })
-    .min(1, { error: message }),
+    .min(1, { error: message })
+    // Optional so the runtime still starts before Slack is set up; connecting Slack then says it isn't set up.
+    .optional(),
 };
 
 export const env = createEnv({
