@@ -90,7 +90,7 @@ const sharedSchema = {
     .default("development"),
 };
 
-/** @typedef {{ [Key in keyof typeof serverSchema | keyof typeof sharedSchema]?: string | undefined }} RuntimeEnv */
+/** @typedef {{ [Key in keyof typeof serverSchema | keyof typeof sharedSchema | "COMPOSIO_KEY"]?: string | undefined }} RuntimeEnv */
 
 /**
  * @param {RuntimeEnv} runtimeEnv
@@ -113,7 +113,8 @@ export function createBotstackEnv(runtimeEnv, options = {}) {
       REDIS_URL: runtimeEnv.REDIS_URL,
       BETTER_AUTH_SECRET: runtimeEnv.BETTER_AUTH_SECRET,
       BETTER_AUTH_URL: runtimeEnv.BETTER_AUTH_URL,
-      COMPOSIO_API_KEY: runtimeEnv.COMPOSIO_API_KEY,
+      // COMPOSIO_KEY is accepted too, the name the Eoss deployment was set up with.
+      COMPOSIO_API_KEY: runtimeEnv.COMPOSIO_API_KEY ?? runtimeEnv.COMPOSIO_KEY,
       AI_GATEWAY_API_KEY: runtimeEnv.AI_GATEWAY_API_KEY,
       VERCEL_OIDC_TOKEN: runtimeEnv.VERCEL_OIDC_TOKEN,
       VERCEL: runtimeEnv.VERCEL,
@@ -160,6 +161,7 @@ export const env = createBotstackEnv(
     BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET,
     BETTER_AUTH_URL: process.env.BETTER_AUTH_URL,
     COMPOSIO_API_KEY: process.env.COMPOSIO_API_KEY,
+    COMPOSIO_KEY: process.env.COMPOSIO_KEY,
     AI_GATEWAY_API_KEY: process.env.AI_GATEWAY_API_KEY,
     VERCEL_OIDC_TOKEN: process.env.VERCEL_OIDC_TOKEN,
     VERCEL: process.env.VERCEL,
