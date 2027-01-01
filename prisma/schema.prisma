@@ -347,6 +347,12 @@ model CosWorkspace {
   cosUrl       String
   // Sealed Vercel deployment-protection bypass for a protected preview, if any.
   bypassSealed String?
+  // Which model powers this workspace's agents: "eoss" (Eoss Labs' AI Gateway, from an allowlist) or "own" (the
+  // workspace's own provider key, sealed with COS_RUNTIME_SECRET and never returned).
+  modelSource    String   @default("eoss")
+  modelProvider  String?
+  model          String   @default("")
+  modelKeySealed String?
   updatedAt    DateTime @updatedAt
   agents       CosAgent[]
 }
@@ -365,6 +371,8 @@ model CosAgent {
   abilities    String[]
   domains      String[]
   status       String       @default("active")
+  // This agent's model, or "" for the workspace's.
+  model        String       @default("")
   // The agent's Company OS token, sealed with COS_RUNTIME_SECRET; never returned.
   tokenSealed  String
   updatedAt    DateTime     @updatedAt

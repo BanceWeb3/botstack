@@ -6,6 +6,7 @@ import { isNameKeyViolation } from "~/server/bots/_utils/is-name-key-violation";
 import { toNameKey } from "~/server/bots/_utils/name-key";
 import { allowedCosUrl } from "~/server/cos/cos-api";
 import { seal } from "~/server/cos/seal";
+import { isOwnProvider, modelIdPattern } from "~/server/cos/models";
 import { CosNeedsKeyError } from "~/server/cos/errors";
 import { ConflictError } from "~/server/errors";
 
@@ -31,6 +32,7 @@ export const agentBody = z.object({
     palette: z.enum(BotPalette),
     status: z.enum(["active", "paused", "archived"]),
     is_default: z.boolean(),
+    model: z.string().max(120).default(""),
   }),
   token: z.string().startsWith("cos_").max(200).optional(),
 });
@@ -105,6 +107,7 @@ export const upsertCosAgent = async (
         abilities: body.agent.abilities,
         domains: body.agent.domains ?? [],
         status: body.agent.status,
+        model: modelIdPattern.test(body.agent.model) ? body.agent.model : "",
         ...(body.token !== undefined && {
           tokenSealed: seal(secret, body.token),
         }),
@@ -143,4 +146,90 @@ export const deleteCosAgent = async (db: PrismaClient, agentId: string) => {
   });
   if (agent !== null) await db.bot.delete({ where: { id: agent.botId } });
   return { ok: true };
+};
+
+export const modelBody = z.object({
+  workspace: agentBody.shape.workspace,
+  cos: agentBody.shape.cos,
+  model: z.object({
+    source: z.enum(["eoss", "own"]),
+    provider: z.string().max(40).nullish(),
+    model: z.string().max(120),
+    // A new key replaces the sealed one; an omitted key keeps it; clear_key removes it.
+    key: z.string().min(8).max(400).optional(),
+    clear_key: z.boolean().optional(),
+  }),
+});
+
+/** Sets the model a workspace's agents run on. A workspace without agents yet gets its runtime record here. */
+export const setWorkspaceModel = async (
+  db: PrismaClient,
+  input: {
+    workspaceId: string;
+    body: z.infer<typeof modelBody>;
+    secret: string;
+  },
+) => {
+  const { body, secret } = input;
+  if (body.workspace.id !== input.workspaceId)
+    throw new ConflictError("That workspace doesn't match.");
+  const m = body.model;
+  if (m.model !== "" && !modelIdPattern.test(m.model))
+    throw new ConflictError("That model name isn't valid.");
+  if (m.source === "own" && !isOwnProvider(m.provider))
+    throw new ConflictError("Pick a provider for your own key.");
+  const cosUrl = body.cos.url.replace(/\/+$/, "");
+  if (!allowedCosUrl(`${cosUrl}/`))
+    throw new ConflictError("That Company OS address isn't allowed.");
+  const ownerId = ownerIdOf(body.workspace.id);
+  return db.$transaction(async (tx) => {
+    await tx.user.upsert({
+      where: { id: ownerId },
+      create: {
+        id: ownerId,
+        name: body.workspace.name,
+        email: `${ownerId}@cos.runtime.invalid`,
+        emailVerified: true,
+      },
+      update: { name: body.workspace.name },
+    });
+    const existing = await tx.cosWorkspace.findUnique({
+      where: { id: body.workspace.id },
+      select: { modelKeySealed: true, modelProvider: true },
+    });
+    // A key belongs to its provider: switching provider without a new key drops the old one.
+    const keepKey =
+      !m.clear_key && existing?.modelProvider === (m.provider ?? null)
+        ? (existing?.modelKeySealed ?? null)
+        : null;
+    const modelKeySealed =
+      m.source === "own"
+        ? m.key !== undefined
+          ? seal(secret, m.key.trim())
+          : keepKey
+        : m.clear_key
+          ? null
+          : (existing?.modelKeySealed ?? null);
+    if (m.source === "own" && modelKeySealed === null)
+      throw new ConflictError("Add your API key to use your own provider.");
+    const data = {
+      name: body.workspace.name,
+      founder: body.workspace.founder,
+      timezone: body.workspace.timezone,
+      cosUrl,
+      modelSource: m.source,
+      modelProvider:
+        m.source === "own"
+          ? (m.provider ?? null)
+          : (existing?.modelProvider ?? null),
+      model: m.model,
+      modelKeySealed,
+    };
+    await tx.cosWorkspace.upsert({
+      where: { id: body.workspace.id },
+      create: { id: body.workspace.id, ownerId, ...data },
+      update: data,
+    });
+    return { ok: true, has_key: modelKeySealed !== null };
+  });
 };

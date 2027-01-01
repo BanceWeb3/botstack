@@ -1,6 +1,7 @@
 import "server-only";
 import { generateId, validateUIMessages, type UIMessage } from "ai";
 import { z } from "zod";
+import { env } from "~/env";
 import type { PrismaClient } from "~/generated/prisma/client";
 import type { ChannelId } from "~/modules/channels/types";
 import type { AgentDeps } from "~/server/agent/agent-deps";
@@ -13,7 +14,9 @@ import { modelInputMessageLimit } from "~/server/agent/model-input";
 import { persistMessages } from "~/server/agent/persist-messages";
 import { runBotTurn } from "~/server/agent/run-bot-turn";
 import { channelTurnDeadlineMilliseconds } from "~/server/clients/turn-limits";
+import { defaultAgentDeps } from "~/server/agent/agent-deps";
 import { cosApi } from "~/server/cos/cos-api";
+import { chooseModel, languageModelOf } from "~/server/cos/models";
 import { cosPrompt } from "~/server/cos/prompt";
 import { cosTools } from "~/server/cos/tools";
 import { NotFoundError } from "~/server/errors";
@@ -25,7 +28,7 @@ const partsSchema = z.array(
 );
 
 /** One member's recent messages with this bot, oldest first: nobody else's conversation reaches the model. */
-export const loadMemberMessages = async (
+const loadMemberMessages = async (
   db: PrismaClient,
   threadId: string,
   memberId: string,
@@ -84,6 +87,7 @@ export const runCosTurn = async (
   deps: {
     db: PrismaClient;
     agentDeps?: AgentDeps;
+    secret?: string;
     turnDeadlineMilliseconds?: number;
     fetcher?: typeof fetch;
     now?: () => Date;
@@ -174,6 +178,21 @@ export const runCosTurn = async (
     member: input.member,
     fetcher: deps.fetcher,
   });
+  // The workspace's chosen model (or the agent's own); tests pass their own deps and keep their fake model.
+  const agentDeps =
+    deps.agentDeps ??
+    (await (async () => {
+      const base = await defaultAgentDeps();
+      const choice = chooseModel(agent.workspace, agent);
+      return {
+        ...base,
+        model: languageModelOf(
+          choice,
+          agent.workspace.modelKeySealed,
+          deps.secret ?? env.COS_RUNTIME_SECRET ?? "",
+        ),
+      };
+    })());
   const turn = await runBotTurn(
     {
       botId: input.botId,
@@ -184,7 +203,7 @@ export const runCosTurn = async (
       ),
       cos: { instructions, tools, memberId: input.member.id },
     },
-    deps.agentDeps,
+    agentDeps,
   ).catch(async (error: unknown) => {
     const text = userMessageOf(error);
     await saveNote(db, {

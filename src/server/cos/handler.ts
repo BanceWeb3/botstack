@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { env } from "~/env";
 import type { PrismaClient } from "~/generated/prisma/client";
 import type { AgentDeps } from "~/server/agent/agent-deps";
 import { disconnectChannel } from "~/server/channels/disconnect-channel";
@@ -17,9 +18,18 @@ import {
 import {
   agentBody,
   deleteCosAgent,
+  modelBody,
+  setWorkspaceModel,
   upsertCosAgent,
 } from "~/server/cos/provision";
+import {
+  chooseModel,
+  eossModels,
+  languageModelOf,
+  ownProviders,
+} from "~/server/cos/models";
 import { runCosTurn } from "~/server/cos/run-cos-turn";
+import { generateText } from "ai";
 import { verifyCos } from "~/server/cos/verify";
 
 /** True only for an https address on exactly the workspace's own Company OS origin. */
@@ -163,6 +173,70 @@ const route = async (
           all: url.searchParams.get("all") === "1",
         }),
       );
+    if (sub === "model" && subId === undefined && method === "GET") {
+      const ws = await deps.db.cosWorkspace.findUnique({
+        where: { id: workspaceId },
+      });
+      return json(200, {
+        source: ws?.modelSource ?? "eoss",
+        provider: ws?.modelProvider ?? null,
+        model: ws?.model ?? "",
+        has_key: Boolean(ws?.modelKeySealed),
+        default_model: env.BOTSTACK_DEFAULT_MODEL,
+        eoss_models: eossModels,
+        providers: Object.entries(ownProviders).map(([key, p]) => ({
+          id: key,
+          name: p.name,
+        })),
+      });
+    }
+    if (sub === "model" && subId === undefined && method === "PUT")
+      return json(
+        200,
+        await setWorkspaceModel(deps.db, {
+          workspaceId,
+          body: modelBody.parse(body),
+          secret: deps.secret ?? "",
+        }),
+      );
+    if (sub === "model" && subId === "test" && method === "POST") {
+      const input = z
+        .object({ model: z.string().max(120).default("") })
+        .parse(body);
+      const ws = await deps.db.cosWorkspace.findUnique({
+        where: { id: workspaceId },
+      });
+      if (ws === null)
+        return json(409, {
+          error: "Save a model first, then test it.",
+          code: "no_workspace",
+        });
+      const choice = chooseModel(ws, { model: input.model });
+      const started = Date.now();
+      try {
+        const result = await generateText({
+          model: languageModelOf(choice, ws.modelKeySealed, deps.secret ?? ""),
+          prompt: "Reply with exactly: Ready.",
+          maxOutputTokens: 200,
+          abortSignal: AbortSignal.timeout(30_000),
+        });
+        return json(200, {
+          ok: true,
+          model: choice.label,
+          reply: result.text.slice(0, 200),
+          ms: Date.now() - started,
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return json(200, {
+          ok: false,
+          model: choice.label,
+          error: message
+            .replace(/(sk|key|Bearer)[-_\w]{6,}/gi, "[hidden]")
+            .slice(0, 300),
+        });
+      }
+    }
     if (sub === "links" && subId === undefined && method === "POST") {
       const input = z
         .object({ member, channel: z.enum(["telegram", "slack"]) })
