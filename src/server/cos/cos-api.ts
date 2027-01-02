@@ -15,6 +15,17 @@ export type CosResult =
 
 const errorBody = z.object({ error: z.unknown() });
 
+/** A readable reason from an error body: Company OS sends a string, Vercel's edge sends { code, message }. */
+const readError = (error: unknown, status: number): string => {
+  if (typeof error === "string") return error;
+  const detail = z
+    .object({ message: z.string().optional(), code: z.string().optional() })
+    .safeParse(error);
+  if (detail.success && (detail.data.message || detail.data.code))
+    return `${detail.data.message ?? detail.data.code} (${status})`;
+  return `Company OS answered ${status}.`;
+};
+
 /** Calls Company OS's agent API as this agent, with its own scoped key. */
 export const cosApi = async (
   caller: CosCaller,
@@ -49,7 +60,7 @@ export const cosApi = async (
     if (!response.ok) {
       const parsed = errorBody.safeParse(json);
       const error = parsed.success
-        ? String(parsed.data.error)
+        ? readError(parsed.data.error, response.status)
         : `Company OS answered ${response.status}.`;
       return { ok: false, status: response.status, error: error.slice(0, 300) };
     }
